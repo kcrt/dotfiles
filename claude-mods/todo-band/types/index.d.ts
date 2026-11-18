@@ -15,10 +15,23 @@ export type PeerSession = {
   elapsed: string
   /** The working folder's name when it is not this session's. */
   otherFolder: string | null
+  /** Its in-progress task step (the step's activeForm, else its subject), from its task list. */
+  currentTask: string | null
 }
 
 /** The local peer sessions, or why they could not be listed. */
 export type Peers = { sessions: PeerSession[]; error: string | null }
+
+export type RoadmapStatus = 'pending' | 'in_progress' | 'completed'
+
+/** One step of this session's task list, as the task tools keep it in ~/.claude/tasks/<session id>/<id>.json. */
+export type RoadmapStep = {
+  id: string
+  subject: string
+  /** What is being done right now, shown under the step while it is in progress. */
+  activeForm: string | null
+  status: RoadmapStatus
+}
 
 declare module 'claude-code' {
   interface PluginState {
@@ -27,6 +40,7 @@ declare module 'claude-code' {
       isDismissed: boolean
       openRequests: number
       peers: Shaped<Peers | null>
+      roadmap: Shaped<RoadmapStep[]>
     }
   }
 }

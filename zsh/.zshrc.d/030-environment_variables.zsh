@@ -12,6 +12,12 @@ export GOOGLE_APPLICATION_CREDENTIALS="`echo ~/secrets/kcrtjp-google-serviceacco
 # rg は既定の設定ファイル位置を持たないので明示的に指す (stow package: ripgrep)
 export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/config"
 
+# ----- Claude Code
+# Opus 4.7 より新しいモデルでは、タスクリスト (TaskCreate / TaskUpdate) が既定で外される。
+# 作業の工程を todo-band のサイドバー (いまの作業) に出すために、どのモデルでも使えるようにする。
+# https://code.claude.com/docs/en/tools-reference.md#task-tool-availability
+export CLAUDE_CODE_ENABLE_TODO_TOOLS=1
+
 # ----- restic
 # 手で restic backup を打ったとき用。これが無いと $HOST の実値が記録されるが、
 # macOS は mDNS 次第で aluminum / aluminum.local を返し分ける。restic は親

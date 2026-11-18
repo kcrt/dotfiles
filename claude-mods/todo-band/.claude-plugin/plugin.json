@@ -1,1 +1,1 @@
-{ "name": "todo-band", "version": "0.1.0", "description": "Shows the open top-level [ ] count of URGENT_TODO.md (or TODO.md) above the prompt on wide terminals", "types": "./types/index.d.ts" }
+{ "name": "todo-band", "version": "0.3.0", "description": "Sidebar on wide terminals: the open TODO items, this session's task list (いまの作業) and the other local Claude sessions", "types": "./types/index.d.ts" }

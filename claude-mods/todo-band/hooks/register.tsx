@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { PeerSession, PeerState, Peers, TodoList, TodoSection } from '../types'
+import type { PeerSession, PeerState, Peers, RoadmapStatus, RoadmapStep, TodoList, TodoSection } from '../types'
 
 // The first file that exists in the session's working directory wins.
 const TODO_FILES = ['URGENT_TODO.md', 'TODO.md'] as const
@@ -20,7 +20,7 @@ const PANE_COLUMNS = 48
 // below it (a split zellij pane) neither shows. The engine keeps a pane up once it counts as asked for,
 // so the module closes it below this width and opens it again above.
 const SIDEBAR_MIN_COLUMNS = 144
-// The pane's lower half: the other local Claude Code sessions, polled while the pane is shown.
+// The pane's bottom: the other local Claude Code sessions, polled while the pane is shown.
 const PEERS_REFRESH_MS = 20_000
 // Each running Claude Code writes `<pid>.json` here: its name, status, folder and session id.
 const SESSIONS_DIR = '.claude/sessions'
@@ -37,8 +37,18 @@ const STATE_LABELS: Record<PeerState, string> = {
   idle: '待機中',
   other: '不明',
 }
-// Rows the pane keeps clear of the TODO list besides the peers (its frame, title and gaps).
+// The pane's middle: this session's task list, which the task tools keep as `<id>.json` files here under the session id.
+const TASKS_DIR = '.claude/tasks'
+const ROADMAP_STATUSES: readonly RoadmapStatus[] = ['pending', 'in_progress', 'completed']
+const ROADMAP_MARKS: Record<RoadmapStatus, string> = { pending: '[ ]', in_progress: '[*]', completed: '[v]' }
+// Characters the terminal draws two columns wide: CJK, kana, hangul and full-width forms.
+const WIDE_CHAR = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/
+// Rows the pane keeps clear of the TODO list besides the roadmap and the peers (its frame, title and gaps).
 const PANE_RESERVED_ROWS = 6
+// The pane is as tall as the terminal, but the prompt below always covers its last rows.
+const INPUT_AREA_ROWS = 3
+// The TODO list keeps at least this many rows, whatever the rest takes.
+const MIN_TODO_ROWS = 6
 
 const todo = atom({ plugin: 'todo-band', key: 'todo' } as const, null, { shape: 'todo-2' })
 // Set when the person closes the pane by hand: the band and the unasked open stay off until `/kcrt`.
@@ -46,7 +56,8 @@ const isDismissed = atom({ plugin: 'todo-band', key: 'isDismissed' } as const, f
 // Bumped by `/kcrt`. The band's drawing opens the pane for it, so the open is not the person's own:
 // an open the person asks for stays at any width, while this one hides again on a narrow terminal.
 const openRequests = atom({ plugin: 'todo-band', key: 'openRequests' } as const, 0)
-const peers = atom({ plugin: 'todo-band', key: 'peers' } as const, null, { shape: 'peers-2' })
+const peers = atom({ plugin: 'todo-band', key: 'peers' } as const, null, { shape: 'peers-3' })
+const roadmap = atom({ plugin: 'todo-band', key: 'roadmap' } as const, [], { shape: 'roadmap-1' })
 
 /** Text without markdown emphasis or code ticks, cut before its ` — ` details. */
 const headline = (text: string): string =>
@@ -111,6 +122,8 @@ async function refresh($: EngineInterface): Promise<void> {
   isQuietModel = QUIET_MODELS.test(await $.session.model())
   const found = await findTodoList($)
   await update($, todo, () => found)
+  // Also after a restart or a subagent's task call, which no hook of this session's may have seen.
+  await refreshRoadmap($)
 }
 
 /** The fields of a `~/.claude/sessions/<pid>.json` record this pane reads. */
@@ -151,6 +164,15 @@ const formatElapsed = (ms: number): string => {
   if (minutes < 60) return `${minutes}分`
   return `${Math.floor(minutes / 60)}時間`
 }
+
+/** Columns a string takes in the terminal: two for a wide (CJK, full-width) character. */
+const displayWidth = (text: string): number => [...text].reduce((width, char) => width + (WIDE_CHAR.test(char) ? 2 : 1), 0)
+
+/** The text padded with spaces to `width` columns. */
+const padToWidth = (text: string, width: number): string => text + ' '.repeat(Math.max(0, width - displayWidth(text)))
+
+/** A peer's state and how long it has been in it (`作業中 4分`). */
+const peerStateText = (session: PeerSession): string => `${STATE_LABELS[session.state]} ${session.elapsed}`
 
 /** Claude Code's folder for a working directory's transcripts: every other character becomes `-`. */
 const projectFolder = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, '-')
@@ -212,6 +234,7 @@ async function listPeerSessions($: EngineInterface): Promise<PeerSession[]> {
         state: peerState(record),
         elapsed: formatElapsed(now - record.statusUpdatedAt),
         otherFolder: record.cwd === ownCwd ? null : folderName(record.cwd),
+        currentTask: await currentTask($, home, record.sessionId).catch(() => null),
       })),
   )
   return sessions.sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state))
@@ -249,6 +272,56 @@ const todoLines = (list: TodoList, budget: number): PaneLine[] => {
   return [...shown, { key: 'more', text: `  … ほか ${hiddenItems} 件`, style: 'more' }]
 }
 
+const isRoadmapStatus = (value: unknown): value is RoadmapStatus => ROADMAP_STATUSES.some(status => status === value)
+
+/** The fields of a `~/.claude/tasks/<session id>/<id>.json` record the pane shows. */
+const parseTaskRecord = (text: string): RoadmapStep | null => {
+  const value: unknown = JSON.parse(text)
+  if (!isRecordObject(value)) return null
+  const { id, subject, activeForm, status } = value
+  return typeof id === 'string' && typeof subject === 'string' && isRoadmapStatus(status)
+    ? { id, subject, activeForm: typeof activeForm === 'string' ? activeForm : null, status }
+    : null
+}
+
+/** A session's task list from disk, in the order the steps were made; none when it has no list. */
+async function readTaskSteps($: EngineInterface, home: string, sessionId: string): Promise<RoadmapStep[]> {
+  const directory = `${home}/${TASKS_DIR}/${sessionId}`
+  if (!(await $.fs.exists(directory))) return []
+
+  const files = (await $.fs.list(directory)).filter(entry => entry.name.endsWith('.json'))
+  const steps = (
+    await Promise.all(files.map(file => $.fs.read(`${directory}/${file.name}`).then(parseTaskRecord).catch(() => null)))
+  ).filter((step): step is RoadmapStep => step !== null)
+  return steps.sort((a, b) => Number(a.id) - Number(b.id))
+}
+
+/** What a session says it is doing now: its first in-progress step's activeForm, else that step's subject. */
+async function currentTask($: EngineInterface, home: string, sessionId: string): Promise<string | null> {
+  const active = (await readTaskSteps($, home, sessionId)).find(step => step.status === 'in_progress')
+  return active === undefined ? null : active.activeForm ?? active.subject
+}
+
+/** Reads this session's task list from disk; on a failed read the pane keeps the list it has. */
+async function refreshRoadmap($: EngineInterface): Promise<void> {
+  try {
+    const home = await $.env.get('HOME')
+    if (home === undefined) return
+    const steps = await readTaskSteps($, home, await $.session.id())
+    await update($, roadmap, () => steps)
+  } catch {
+    // The pane then shows the roadmap as it was.
+  }
+}
+
+/** The line under an in-progress step: its activeForm, unless that only repeats the subject. */
+const activeDetail = (step: RoadmapStep): string | null =>
+  step.status === 'in_progress' && step.activeForm !== null && step.activeForm !== step.subject ? step.activeForm : null
+
+/** Rows the roadmap's steps take in the pane, with the detail line under the step in progress. */
+const roadmapStepRows = (steps: readonly RoadmapStep[]): number =>
+  steps.length + steps.filter(step => activeDetail(step) !== null).length
+
 async function openPane($: EngineInterface): Promise<boolean> {
   const opened = await $.ui.open({ id: PANE, title: 'TODO / Claude', columns: PANE_COLUMNS })
 
@@ -263,10 +336,13 @@ export const register: Register = on => {
   let wantsSidebar = false
   // Opened by `/kcrt` on a narrow terminal: kept up at any width until it is closed.
   let isPinned = false
+  // The pane's last line, to see whether its bottom is cut off.
+  let hostname = ''
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    await $.command.register({ name: 'kcrt', description: 'Show the sidebar of open TODO items and the other Claude sessions' })
+    hostname = (await $.process.run(['hostname', '-s'])).stdout.trim()
+    await $.command.register({ name: 'kcrt', description: 'Show the sidebar of open TODO items, this session\'s task list and the other Claude sessions' })
     await refresh($)
     $.clock.every(REFRESH_MS, () => void refresh($))
     $.clock.every(PEERS_REFRESH_MS, () => void refreshPeers($))
@@ -310,6 +386,21 @@ export const register: Register = on => {
     await refresh($)
 
     return completed
+  })
+
+  // The task tools write the list to disk; read it again as soon as one has answered.
+  on('tool.call', { tool: 'TaskCreate' }, async ($, e, next) => {
+    const done = await next(e)
+    await refreshRoadmap($)
+
+    return done
+  })
+
+  on('tool.call', { tool: 'TaskUpdate' }, async ($, e, next) => {
+    const done = await next(e)
+    await refreshRoadmap($)
+
+    return done
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -363,10 +454,21 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     const list = await read($, todo)
     const peerList = await read($, peers)
+    const steps = await read($, roadmap)
 
-    const peerRows = 2 + Math.max(1, peerList?.sessions.length ?? 0)
-    const todoBudget = Math.max(6, (e.viewport?.rows ?? 40) - peerRows - PANE_RESERVED_ROWS)
+    // Each: the heading and its gap, then the steps or peers (or the line saying there are none).
+    const roadmapRows = 2 + Math.max(1, roadmapStepRows(steps))
+    // With a line under each peer that has a task in progress, and the hostname line.
+    const peerSessions = peerList?.sessions ?? []
+    const peerTaskRows = peerSessions.filter(session => session.currentTask !== null).length
+    const peerRows = 2 + Math.max(1, peerSessions.length) + peerTaskRows + 1
+    // The state and elapsed column is as wide as its widest entry, so the titles start in one column.
+    const peerStateWidth = Math.max(0, ...peerSessions.map(session => displayWidth(peerStateText(session))))
+    const peerTaskIndent = ' '.repeat(2 + peerStateWidth + 2)
+    const paneRows = (e.viewport?.rows ?? 40) - INPUT_AREA_ROWS - PANE_RESERVED_ROWS
+    const todoBudget = Math.max(MIN_TODO_ROWS, paneRows - roadmapRows - peerRows)
     const isUrgent = list !== null && list.file === 'URGENT_TODO.md' && list.total > 0
+    const completedSteps = steps.filter(step => step.status === 'completed').length
 
     return (
       <Box flexDirection="column">
@@ -386,6 +488,30 @@ export const register: Register = on => {
           </Box>
         )}
         <Box flexDirection="column" marginTop={1}>
+          <Text bold>
+            いまの作業{steps.length === 0 ? '' : ` ${completedSteps}/${steps.length}`}
+          </Text>
+          {steps.length === 0 && <Text dimColor>  タスクなし</Text>}
+          {steps.map(step => {
+            const detail = activeDetail(step)
+            const isActive = step.status === 'in_progress'
+            return (
+              <Box key={`step-${step.id}`} flexDirection="column">
+                <Text bold={isActive} color={isActive ? 'success' : undefined} dimColor={step.status === 'completed'} wrap="truncate-end">
+                  {'  '}
+                  {ROADMAP_MARKS[step.status]} {step.subject}
+                </Text>
+                {detail !== null && (
+                  <Text dimColor wrap="truncate-end">
+                    {'      '}
+                    {detail}
+                  </Text>
+                )}
+              </Box>
+            )
+          })}
+        </Box>
+        <Box flexDirection="column" marginTop={1}>
           <Text bold>他の Claude</Text>
           {peerList === null && <Text dimColor>  取得中…</Text>}
           {peerList?.error != null && <Text color="error" wrap="truncate-end">  取得できません: {peerList.error}</Text>}
@@ -395,20 +521,29 @@ export const register: Register = on => {
           {peerList?.sessions.map(session => {
             const isWaiting = session.state === 'permission' || session.state === 'input'
             return (
-              <Text key={`peer-${session.name}`} wrap="truncate-end">
-                {'  '}
-                <Text bold={isWaiting} color={isWaiting ? 'warning' : session.state === 'busy' ? 'success' : undefined} dimColor={session.state === 'idle'}>
-                  {STATE_LABELS[session.state]} {session.elapsed}
+              <Box key={`peer-${session.name}`} flexDirection="column">
+                <Text wrap="truncate-end">
+                  {'  '}
+                  <Text bold={isWaiting} color={isWaiting ? 'warning' : session.state === 'busy' ? 'success' : undefined} dimColor={session.state === 'idle'}>
+                    {padToWidth(peerStateText(session), peerStateWidth)}
+                  </Text>
+                  {'  '}
+                  <Text dimColor={session.state === 'idle'}>
+                    {session.title}
+                    {session.otherFolder === null ? '' : ` (${session.otherFolder})`}
+                  </Text>
                 </Text>
-                {'  '}
-                <Text dimColor={session.state === 'idle'}>
-                  {session.title}
-                  {session.otherFolder === null ? '' : ` (${session.otherFolder})`}
-                </Text>
-              </Text>
+                {session.currentTask !== null && (
+                  <Text dimColor wrap="truncate-end">
+                    {peerTaskIndent}
+                    {ROADMAP_MARKS.in_progress} {session.currentTask}
+                  </Text>
+                )}
+              </Box>
             )
           })}
         </Box>
+        <Text dimColor wrap="truncate-end"> --- {hostname} --- </Text>
       </Box>
     )
   })
