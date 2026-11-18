@@ -1,0 +1,1 @@
+{ "name": "ask-notify", "version": "0.1.0", "description": "Sends a notification when this session has waited on a permission prompt or a question for 15 minutes" }

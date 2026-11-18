@@ -1,0 +1,1 @@
+{ "name": "todo-band", "version": "0.1.0", "description": "Shows the open top-level [ ] count of URGENT_TODO.md (or TODO.md) above the prompt on wide terminals", "types": "./types/index.d.ts" }

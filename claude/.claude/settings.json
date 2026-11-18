@@ -436,7 +436,10 @@
     "swift-lsp@claude-plugins-official": true,
     "typescript-lsp@claude-plugins-official": true,
     "vercel@claude-plugins-official": true,
-    "claude-security@claude-plugins-official": true
+    "claude-security@claude-plugins-official": true,
+    "todo-band@kcrt-mods": true,
+    "bash-guards@kcrt-mods": true,
+    "ask-notify@kcrt-mods": true
   },
   "extraKnownMarketplaces": {
     "claude-community": {
@@ -449,6 +452,12 @@
       "source": {
         "source": "github",
         "repo": "alondmnt/joplin-mcp"
+      }
+    },
+    "kcrt-mods": {
+      "source": {
+        "source": "directory",
+        "path": "/Users/kcrt/dotfiles/claude-mods"
       }
     }
   },

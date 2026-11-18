@@ -1,0 +1,9 @@
+{
+  "name": "kcrt-mods",
+  "owner": { "name": "kcrt" },
+  "plugins": [
+    { "name": "todo-band", "source": "./todo-band", "description": "Sidebar with the open TODO items and the other local Claude sessions (/kcrt)" },
+    { "name": "bash-guards", "source": "./bash-guards", "description": "Blocks commits with API keys or attribution trailers, and rewrites timeout to uu-timeout" },
+    { "name": "ask-notify", "source": "./ask-notify", "description": "Notifies when this session has waited on a permission prompt or a question for 15 minutes" }
+  ]
+}

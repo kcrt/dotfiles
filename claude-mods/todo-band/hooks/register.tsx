@@ -1,0 +1,415 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { PeerSession, PeerState, Peers, TodoList, TodoSection } from '../types'
+
+// The first file that exists in the session's working directory wins.
+const TODO_FILES = ['URGENT_TODO.md', 'TODO.md'] as const
+// With neither, the TODO section of the README, if it has one.
+const README_FILE = 'README.md'
+const TODO_HEADING = /^(#{1,6})\s+TODO\b/i
+const ANY_HEADING = /^(#{1,6})\s+(.*)$/
+const REFRESH_MS = 30_000
+// A top-level list item (no indent) with an open checkbox: `- [ ]`, `* [ ]`, `1. [ ]`.
+const OPEN_TOP_LEVEL_ITEM = /^(?:[-*+]|\d+[.)])\s+\[ \]\s*/
+// Under these models (a small local LLM behind Claude Code) the sidebar and band stay off unless `/kcrt` asks.
+const QUIET_MODELS = /qwen|lfm|deepseek|lm[-_ ]?studio|llm|ollama/i
+const PANE = 'todo'
+const PANE_COLUMNS = 48
+// The sidebar shows from this terminal width, and the band (where the sidebar is not up) too:
+// below it (a split zellij pane) neither shows. The engine keeps a pane up once it counts as asked for,
+// so the module closes it below this width and opens it again above.
+const SIDEBAR_MIN_COLUMNS = 144
+// The pane's lower half: the other local Claude Code sessions, polled while the pane is shown.
+const PEERS_REFRESH_MS = 20_000
+// Each running Claude Code writes `<pid>.json` here: its name, status, folder and session id.
+const SESSIONS_DIR = '.claude/sessions'
+const LOCAL_SESSION_KIND = 'interactive'
+const TITLE_LINE = /"type":"(custom-title|ai-title|last-prompt)"/
+const TITLE_FIELDS = { 'custom-title': 'customTitle', 'ai-title': 'aiTitle', 'last-prompt': 'lastPrompt' } as const
+// Preferred first: the title the person set (`/rename`), the generated one, then their last prompt.
+const TITLE_KINDS = ['custom-title', 'ai-title', 'last-prompt'] as const
+const STATE_ORDER: readonly PeerState[] = ['permission', 'input', 'busy', 'idle', 'other']
+const STATE_LABELS: Record<PeerState, string> = {
+  permission: '許可待ち',
+  input: '入力待ち',
+  busy: '作業中',
+  idle: '待機中',
+  other: '不明',
+}
+// Rows the pane keeps clear of the TODO list besides the peers (its frame, title and gaps).
+const PANE_RESERVED_ROWS = 6
+
+const todo = atom({ plugin: 'todo-band', key: 'todo' } as const, null, { shape: 'todo-2' })
+// Set when the person closes the pane by hand: the band and the unasked open stay off until `/kcrt`.
+const isDismissed = atom({ plugin: 'todo-band', key: 'isDismissed' } as const, false)
+// Bumped by `/kcrt`. The band's drawing opens the pane for it, so the open is not the person's own:
+// an open the person asks for stays at any width, while this one hides again on a narrow terminal.
+const openRequests = atom({ plugin: 'todo-band', key: 'openRequests' } as const, 0)
+const peers = atom({ plugin: 'todo-band', key: 'peers' } as const, null, { shape: 'peers-2' })
+
+/** Text without markdown emphasis or code ticks, cut before its ` — ` details. */
+const headline = (text: string): string =>
+  text
+    .replace(/\*\*|__|`/g, '')
+    .split(' — ')[0]
+    ?.trim() ?? ''
+
+/** Open top-level items grouped under the heading they sit below; headings with none are left out. */
+const openSections = (markdown: string): TodoSection[] => {
+  const sections: TodoSection[] = []
+  let current: TodoSection = { heading: '', items: [] }
+  for (const line of markdown.split('\n')) {
+    const heading = line.match(ANY_HEADING)?.[2]
+    if (heading !== undefined) {
+      sections.push(current)
+      current = { heading: headline(heading), items: [] }
+    } else if (OPEN_TOP_LEVEL_ITEM.test(line)) {
+      current.items.push(headline(line.replace(OPEN_TOP_LEVEL_ITEM, '')))
+    }
+  }
+  sections.push(current)
+  return sections.filter(section => section.items.length > 0)
+}
+
+const toTodoList = (file: string, markdown: string): TodoList => {
+  const sections = openSections(markdown)
+  const total = sections.reduce((sum, section) => sum + section.items.length, 0)
+  return { file, total, sections }
+}
+
+/** The lines under the first `# TODO` heading, up to the next heading of the same or a higher level. */
+const todoSection = (markdown: string): string | undefined => {
+  const lines = markdown.split('\n')
+  const start = lines.findIndex(line => TODO_HEADING.test(line))
+  if (start === -1) return undefined
+  const level = lines[start]?.match(TODO_HEADING)?.[1]?.length ?? 1
+  const rest = lines.slice(start + 1)
+  const end = rest.findIndex(line => (line.match(ANY_HEADING)?.[1]?.length ?? Infinity) <= level)
+  return (end === -1 ? rest : rest.slice(0, end)).join('\n')
+}
+
+async function findTodoList($: EngineInterface): Promise<TodoList | null> {
+  for (const file of TODO_FILES) {
+    if (await $.fs.exists(file)) {
+      return toTodoList(file, await $.fs.read(file))
+    }
+  }
+  if (await $.fs.exists(README_FILE)) {
+    const section = todoSection(await $.fs.read(README_FILE))
+    if (section !== undefined) {
+      return toTodoList(`${README_FILE} (TODO)`, section)
+    }
+  }
+  return null
+}
+
+// Read again on each refresh, since `/model` can switch it mid-session; drawing reads it from here.
+let isQuietModel = false
+
+async function refresh($: EngineInterface): Promise<void> {
+  isQuietModel = QUIET_MODELS.test(await $.session.model())
+  const found = await findTodoList($)
+  await update($, todo, () => found)
+}
+
+/** The fields of a `~/.claude/sessions/<pid>.json` record this pane reads. */
+type SessionRecord = {
+  pid: number
+  sessionId: string
+  cwd: string
+  kind: string
+  name: string
+  status: string
+  statusUpdatedAt: number
+  waitingFor: string | undefined
+}
+
+const isRecordObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+const parseSessionRecord = (text: string): SessionRecord | null => {
+  const value: unknown = JSON.parse(text)
+  if (!isRecordObject(value)) return null
+  const { pid, sessionId, cwd, kind, name, status, statusUpdatedAt, waitingFor } = value
+  return typeof pid === 'number' && typeof sessionId === 'string' && typeof cwd === 'string' &&
+    typeof kind === 'string' && typeof name === 'string' && typeof status === 'string' &&
+    typeof statusUpdatedAt === 'number'
+    ? { pid, sessionId, cwd, kind, name, status, statusUpdatedAt, waitingFor: typeof waitingFor === 'string' ? waitingFor : undefined }
+    : null
+}
+
+const peerState = (record: SessionRecord): PeerState => {
+  if (record.status === 'waiting') return record.waitingFor === 'permission prompt' ? 'permission' : 'input'
+  if (record.status === 'busy' || record.status === 'idle') return record.status
+  return 'other'
+}
+
+const formatElapsed = (ms: number): string => {
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 1) return 'たった今'
+  if (minutes < 60) return `${minutes}分`
+  return `${Math.floor(minutes / 60)}時間`
+}
+
+/** Claude Code's folder for a working directory's transcripts: every other character becomes `-`. */
+const projectFolder = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, '-')
+
+const folderName = (path: string): string => path.split('/').filter(part => part !== '').pop() ?? path
+
+/** The session's latest title of the most preferred kind in TITLE_KINDS, else its name. */
+async function sessionTitle($: EngineInterface, home: string, record: SessionRecord): Promise<string> {
+  const transcript = `${home}/.claude/projects/${projectFolder(record.cwd)}/${record.sessionId}.jsonl`
+  const found = await $.process.run(['grep', '-h', '-E', TITLE_LINE.source, transcript])
+  const titles = found.stdout.split('\n').flatMap(line => {
+    try {
+      const value: unknown = JSON.parse(line)
+      if (!isRecordObject(value)) return []
+      const kind = TITLE_KINDS.find(known => known === value.type)
+      const title = kind === undefined ? undefined : value[TITLE_FIELDS[kind]]
+      return kind !== undefined && typeof title === 'string' ? [{ kind, title: title.replace(/\s+/g, ' ') }] : []
+    } catch {
+      return []
+    }
+  })
+  for (const kind of TITLE_KINDS) {
+    const latest = titles.filter(title => title.kind === kind).pop()
+    if (latest !== undefined) return latest.title
+  }
+  return record.name
+}
+
+/** The pids among `pids` whose process is still running. */
+async function runningPids($: EngineInterface, pids: readonly number[]): Promise<Set<number>> {
+  if (pids.length === 0) return new Set()
+  const listed = await $.process.run(['ps', '-o', 'pid=', '-p', pids.join(',')])
+  return new Set(listed.stdout.split('\n').map(line => Number(line.trim())).filter(pid => pid > 0))
+}
+
+async function listPeerSessions($: EngineInterface): Promise<PeerSession[]> {
+  const home = await $.env.get('HOME')
+  if (home === undefined) throw new Error('HOME is not set')
+  const ownId = await $.session.id()
+  const ownCwd = await $.session.cwd()
+  const directory = `${home}/${SESSIONS_DIR}`
+
+  const files = (await $.fs.list(directory)).filter(entry => entry.name.endsWith('.json'))
+  const records = (
+    await Promise.all(
+      files.map(file => $.fs.read(`${directory}/${file.name}`).then(parseSessionRecord).catch(() => null)),
+    )
+  ).filter((record): record is SessionRecord =>
+    record !== null && record.kind === LOCAL_SESSION_KIND && record.sessionId !== ownId)
+  const running = await runningPids($, records.map(record => record.pid))
+  const now = await $.clock.now()
+
+  const sessions = await Promise.all(
+    records
+      .filter(record => running.has(record.pid))
+      .map(async (record): Promise<PeerSession> => ({
+        name: record.name,
+        title: await sessionTitle($, home, record).catch(() => record.name),
+        state: peerState(record),
+        elapsed: formatElapsed(now - record.statusUpdatedAt),
+        otherFolder: record.cwd === ownCwd ? null : folderName(record.cwd),
+      })),
+  )
+  return sessions.sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state))
+}
+
+async function refreshPeers($: EngineInterface): Promise<void> {
+  const isPaneShown = (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
+  if (!isPaneShown) return
+
+  let found: Peers
+  try {
+    found = { sessions: await listPeerSessions($), error: null }
+  } catch (error) {
+    found = { sessions: [], error: String(error) }
+  }
+  await update($, peers, () => found)
+}
+
+type PaneLine = { key: string; text: string; style: 'title' | 'heading' | 'item' | 'gap' | 'more' }
+
+/** The TODO list as pane lines, cut to `budget` rows with a count of what was left out. */
+const todoLines = (list: TodoList, budget: number): PaneLine[] => {
+  const lines: PaneLine[] = list.sections.flatMap((section, sectionIndex) => [
+    { key: `gap-${sectionIndex}`, text: ' ', style: 'gap' as const },
+    ...(section.heading === '' ? [] : [{ key: `heading-${sectionIndex}`, text: section.heading, style: 'heading' as const }]),
+    ...section.items.map((item, itemIndex) => ({
+      key: `item-${sectionIndex}-${itemIndex}`,
+      text: `  ・${item}`,
+      style: 'item' as const,
+    })),
+  ])
+  if (lines.length <= budget) return lines
+  const shown = lines.slice(0, Math.max(1, budget - 1))
+  const hiddenItems = lines.slice(shown.length).filter(line => line.style === 'item').length
+  return [...shown, { key: 'more', text: `  … ほか ${hiddenItems} 件`, style: 'more' }]
+}
+
+async function openPane($: EngineInterface): Promise<boolean> {
+  const opened = await $.ui.open({ id: PANE, title: 'TODO / Claude', columns: PANE_COLUMNS })
+
+  return opened.isPlaced
+}
+
+export const register: Register = on => {
+  // Drawing may not write state, so what it decided lives in the module.
+  let hasAutoOpened = false
+  let handledOpenRequests = 0
+  // The sidebar is wanted: shown while the terminal is wide, closed by the module while it is narrow.
+  let wantsSidebar = false
+  // Opened by `/kcrt` on a narrow terminal: kept up at any width until it is closed.
+  let isPinned = false
+
+  on('session.start', async ($, e, next) => {
+    const started = await next(e)
+    await $.command.register({ name: 'kcrt', description: 'Show the sidebar of open TODO items and the other Claude sessions' })
+    await refresh($)
+    $.clock.every(REFRESH_MS, () => void refresh($))
+    $.clock.every(PEERS_REFRESH_MS, () => void refreshPeers($))
+
+    return started
+  })
+
+  on('command.run', { command: 'kcrt' }, async ($, e) => {
+    await refresh($)
+    await update($, isDismissed, () => false)
+
+    // Narrow: open it now and keep it, since the person asked for it at this width.
+    if (e.presentation.columns < SIDEBAR_MIN_COLUMNS) {
+      isPinned = true
+      const isPlaced = await openPane($)
+      await refreshPeers($)
+      return { text: isPlaced ? 'Sidebar opened.' : 'Sidebar is waiting for room.' }
+    }
+
+    // Wide: the drawing opens it and closes it again if the terminal narrows.
+    isPinned = false
+    await update($, openRequests, count => count + 1)
+
+    return { text: 'Sidebar opens while the terminal is wide enough.' }
+  })
+
+  on('ui.close', async ($, e, next) => {
+    if (e.id === PANE) {
+      isPinned = false
+    }
+    if (e.id === PANE && e.origin.kind === 'person') {
+      wantsSidebar = false
+      await update($, isDismissed, () => true)
+    }
+
+    return next(e)
+  }).catch(($, e, next) => (next.called ? undefined : next(e)))
+
+  on('turn.complete', async ($, e, next) => {
+    const completed = await next(e)
+    await refresh($)
+
+    return completed
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const list = await read($, todo)
+
+    if (e.props.hasSurvey || list === null || (await read($, isDismissed))) {
+      return next(e)
+    }
+
+    const panes = await $.ui.panes()
+    const isPaneOpen = panes.some(pane => pane.id === PANE)
+
+    // Wanted on fullscreen, where the pane docks as a sidebar, and after each `/kcrt`.
+    const requests = await read($, openRequests)
+    if (requests > handledOpenRequests) {
+      handledOpenRequests = requests
+      wantsSidebar = true
+    }
+    if (e.viewport?.isFullscreen === true && !hasAutoOpened && !isQuietModel) {
+      hasAutoOpened = true
+      wantsSidebar = true
+    }
+
+    const isPaneShown = panes.some(pane => pane.id === PANE && pane.isPlaced)
+    const columns = e.viewport?.columns ?? 0
+    // The viewport is the conversation's; a docked sidebar takes its own columns beside it.
+    const terminalColumns = isPaneShown ? columns + PANE_COLUMNS + 1 : columns
+    if (isPaneOpen && !isPinned && terminalColumns < SIDEBAR_MIN_COLUMNS) {
+      void $.ui.close({ id: PANE })
+    } else if (!isPaneOpen && wantsSidebar && terminalColumns >= SIDEBAR_MIN_COLUMNS) {
+      void openPane($)
+    }
+
+    const isNarrow = columns < SIDEBAR_MIN_COLUMNS
+
+    if (isPaneShown || isNarrow || isQuietModel) {
+      return next(e)
+    }
+
+    const { Text } = $.ui.resolve(e)
+    const isUrgent = list.file === 'URGENT_TODO.md' && list.total > 0
+
+    return (
+      <Text color={isUrgent ? 'warning' : undefined} dimColor={!isUrgent}>
+        {list.file}: 未完了 {list.total} 件
+      </Text>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    const list = await read($, todo)
+    const peerList = await read($, peers)
+
+    const peerRows = 2 + Math.max(1, peerList?.sessions.length ?? 0)
+    const todoBudget = Math.max(6, (e.viewport?.rows ?? 40) - peerRows - PANE_RESERVED_ROWS)
+    const isUrgent = list !== null && list.file === 'URGENT_TODO.md' && list.total > 0
+
+    return (
+      <Box flexDirection="column">
+        {list === null ? (
+          <Text dimColor>TODO ファイルが見つかりません</Text>
+        ) : (
+          <Box flexDirection="column">
+            <Text bold color={isUrgent ? 'warning' : undefined}>
+              {list.file} 未完了 {list.total} 件
+            </Text>
+            {list.total === 0 && <Text dimColor>未完了なし</Text>}
+            {todoLines(list, todoBudget).map(line => (
+              <Text key={line.key} bold={line.style === 'heading'} dimColor={line.style !== 'heading'} wrap="truncate-end">
+                {line.text}
+              </Text>
+            ))}
+          </Box>
+        )}
+        <Box flexDirection="column" marginTop={1}>
+          <Text bold>他の Claude</Text>
+          {peerList === null && <Text dimColor>  取得中…</Text>}
+          {peerList?.error != null && <Text color="error" wrap="truncate-end">  取得できません: {peerList.error}</Text>}
+          {peerList !== null && peerList.error === null && peerList.sessions.length === 0 && (
+            <Text dimColor>  ほかのセッションなし</Text>
+          )}
+          {peerList?.sessions.map(session => {
+            const isWaiting = session.state === 'permission' || session.state === 'input'
+            return (
+              <Text key={`peer-${session.name}`} wrap="truncate-end">
+                {'  '}
+                <Text bold={isWaiting} color={isWaiting ? 'warning' : session.state === 'busy' ? 'success' : undefined} dimColor={session.state === 'idle'}>
+                  {STATE_LABELS[session.state]} {session.elapsed}
+                </Text>
+                {'  '}
+                <Text dimColor={session.state === 'idle'}>
+                  {session.title}
+                  {session.otherFolder === null ? '' : ` (${session.otherFolder})`}
+                </Text>
+              </Text>
+            )
+          })}
+        </Box>
+      </Box>
+    )
+  })
+}

@@ -1,0 +1,1 @@
+{ "name": "bash-guards", "version": "0.1.0", "description": "Blocks commits with API keys or attribution trailers, and rewrites timeout to uu-timeout" }
