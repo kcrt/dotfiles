@@ -31,6 +31,10 @@ FRESH_TTL=60                                # 直近この秒数以内に取れ�
 AUTH_FAIL_TTL=300                           # 認証失敗は長く覚えて再試行しない。連打すると fail2ban に BAN される
 FAIL_CACHE="${TMPDIR:-/tmp}/server_status.fail" # 前回失敗の理由。offline は覚えない (復帰の反映を遅らせないため)
 ROUTE="${TMPDIR:-/tmp}/server_status.route" # 前回成功した経路 (lan / ssh)
+KEY_FAIL_TTL=15                             # 鍵なしは短く覚える。ssh-add したら次の更新 (15秒) で戻したい
+LOCK_DIR="${TMPDIR:-/tmp}/server_status.lock" # 取りに行くのは同時に1つだけ (mkdir で取る。macOS に flock は無い)
+LOCK_WAIT=8                                 # ロックを持つ側の結果を待つ秒数。取得は最長 LAN 1.5 秒＋ssh 6 秒
+LOCK_STALE=20                               # これより古いロックは持ち主が落ちた残りとみなして奪う
 SSH_ERR="${TMPDIR:-/tmp}/server_status.ssherr"
 SSH_CONTROL_PATH="${TMPDIR:-/tmp}/ssh-signal-%r@%h:%p"
 SSH_TIMEOUT=6                               # ssh 全体の打ち切り秒数。zjstatus の間隔 (15秒) より短く
@@ -192,18 +196,53 @@ use_recent_result() {
     if [[ -f "$FAIL_CACHE" ]]; then
         local reason="$(<"$FAIL_CACHE")" ttl=$FRESH_TTL
         [[ "$reason" == auth ]] && ttl=$AUTH_FAIL_TTL
+        [[ "$reason" == key ]] && ttl=$KEY_FAIL_TTL
         (( $(file_age "$FAIL_CACHE") <= ttl )) && { fail="$reason"; return 0; }
     fi
     return 1
 }
 
+acquire_fetch_lock() {
+    # キャッシュが切れた瞬間、タブの数だけの本スクリプトが一斉に ssh を打つと、回線の切り替え等で
+    # まとめて時間切れになったとき sshd に「認証前の切断」が本数分残り、1回で fail2ban の上限
+    # (5回) に届く (2026-11-25 に4本同時＋1本で BAN された)。取りに行くのは1つに絞る。
+    mkdir "$LOCK_DIR" 2> /dev/null && return 0
+    if (( $(file_age "$LOCK_DIR") > LOCK_STALE )); then
+        # 持ち主が殺されて残ったロック。mv は1つしか成功しないので、奪うのも1つだけになる。
+        mv "$LOCK_DIR" "$LOCK_DIR.stale.$$" 2> /dev/null && rm -rf "$LOCK_DIR.stale.$$"
+        mkdir "$LOCK_DIR" 2> /dev/null && return 0
+    fi
+    return 1
+}
+
+wait_for_other_fetch() {
+    # 他が取りに行っている。打たずに、その結果がキャッシュに書かれるのを待って使う。
+    local deadline=$(( $(date +%s) + LOCK_WAIT ))
+    while [[ -d "$LOCK_DIR" ]] && (( $(date +%s) < deadline )); do
+        sleep 0.2
+    done
+    use_recent_result && return 0
+    # offline はキャッシュしないので、ネットに触らずに分かる分だけ自分で見る。
+    have_default_route || fail=offline
+}
+
 if ! use_recent_result; then
-    fetch_status
-    if [[ -n "$line" ]]; then
-        print -r -- "$line" > "$CACHE"
-        rm -f "$FAIL_CACHE"
-    elif [[ "$fail" == (host|relay|auth) ]]; then
-        print -rn -- "$fail" > "$FAIL_CACHE"
+    if acquire_fetch_lock; then
+        # zsh はシグナルで死ぬときは EXIT の trap を走らせないので、受けたら普通に exit して片付ける。
+        # KILL だけは受けられないので、そのときは LOCK_STALE 秒後に次の回が奪う。
+        trap 'rmdir "$LOCK_DIR" 2> /dev/null' EXIT
+        trap 'exit 143' TERM INT HUP
+        fetch_status
+        if [[ -n "$line" ]]; then
+            print -r -- "$line" > "$CACHE"
+            rm -f "$FAIL_CACHE"
+        elif [[ "$fail" == (host|relay|auth|key) ]]; then
+            # key も覚える。待っていた他のインスタンスが key? を出せるように (短い TTL)。
+            print -rn -- "$fail" > "$FAIL_CACHE"
+        fi
+        rmdir "$LOCK_DIR" 2> /dev/null
+    else
+        wait_for_other_fetch
     fi
 fi
 if [[ -z "$line" && -f "$CACHE" ]]; then
