@@ -254,9 +254,13 @@ level="${line[1]}"
 [[ -z "$line" ]] && level="?"
 top="${line#*top=}"
 [[ "$top" == "$line" ]] && top=""
-(( ${#top} > 28 )) && top="${top[1,27]}…"
+# 中継は名前にマシン名を添えてくる (`Reboot required (boron)`)。その分だけ幅を取る。
+(( ${#top} > 32 )) && top="${top[1,31]}…"
 count="${line#*n=}"; count="${count%% *}"
 [[ "$line" != *n=* ]] && count=""
+# 名前を出すのは一番重い1本だけなので、ほかにも鳴っていれば「+残りの本数」を添える (レベルを問わない)。
+others=""
+[[ "$count" == <-> ]] && (( count > 1 )) && others=" +$(( count - 1 ))"
 # 取得元の片方が鮮度切れ。どのレベルでも「平常の顔」をさせないよう ! を前置する。
 mark=""
 [[ "$line" == *degraded=1* ]] && mark="!"
@@ -287,8 +291,8 @@ blinking_light() {
 case "$level" in
     G) print -r -- "#[fg=#3DB88B]●${mark:+ !}" ;;
     I) print -r -- "#[fg=#3DB88B]● ${mark}${count}" ;;
-    W) print -r -- "#[fg=#E28C36]● ${mark}${top}" ;;
-    A) blinking_light "fg=#d74242" "${mark}${top}" ;;
-    U) blinking_light "bg=#d74242,fg=#F5E0E0" "${mark}${top}" ;;
+    W) print -r -- "#[fg=#E28C36]● ${mark}${top}${others}" ;;
+    A) blinking_light "fg=#d74242" "${mark}${top}${others}" ;;
+    U) blinking_light "bg=#d74242,fg=#F5E0E0" "${mark}${top}${others}" ;;
     *) print -r -- "#[fg=${fail_color}]○ ${fail_label}" ;;
 esac
