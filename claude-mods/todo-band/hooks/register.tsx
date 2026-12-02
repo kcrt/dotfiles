@@ -20,6 +20,11 @@ const PANE_COLUMNS = 48
 // below it (a split zellij pane) neither shows. The engine keeps a pane up once it counts as asked for,
 // so the module closes it below this width and opens it again above.
 const SIDEBAR_MIN_COLUMNS = 144
+// What lies beside the band's and a docked pane's bodies across the terminal: the band's `[-]` at its
+// right end, and the pane's frame on each side. The dock is not always PANE_COLUMNS wide (a width the
+// person dragged it to wins, and it is at most 45% of the terminal), so the width is added up from these.
+const BAND_MARK_COLUMNS = 5
+const PANE_FRAME_COLUMNS = 2
 // The pane's bottom: the other local Claude Code sessions, polled while the pane is shown.
 const PEERS_REFRESH_MS = 20_000
 // Each running Claude Code writes `<pid>.json` here: its name, status, folder and session id.
@@ -338,6 +343,8 @@ export const register: Register = on => {
   let isPinned = false
   // The pane's last line, to see whether its bottom is cut off.
   let hostname = ''
+  // Where the surface last seated the pane and how wide its body was, from its drawing.
+  let paneSeat: { placement: 'dock' | 'inline'; bodyColumns: number } | undefined
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -372,6 +379,7 @@ export const register: Register = on => {
   on('ui.close', async ($, e, next) => {
     if (e.id === PANE) {
       isPinned = false
+      paneSeat = undefined
     }
     if (e.id === PANE && e.origin.kind === 'person') {
       wantsSidebar = false
@@ -404,12 +412,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const list = await read($, todo)
-
-    if (e.props.hasSurvey || list === null || (await read($, isDismissed))) {
-      return next(e)
-    }
-
+    // Sized before the band's own checks: the pane shows the task list and the peers with no TODO file too.
     const panes = await $.ui.panes()
     const isPaneOpen = panes.some(pane => pane.id === PANE)
 
@@ -426,17 +429,28 @@ export const register: Register = on => {
 
     const isPaneShown = panes.some(pane => pane.id === PANE && pane.isPlaced)
     const columns = e.viewport?.columns ?? 0
-    // The viewport is the conversation's; a docked sidebar takes its own columns beside it.
-    const terminalColumns = isPaneShown ? columns + PANE_COLUMNS + 1 : columns
-    if (isPaneOpen && !isPinned && terminalColumns < SIDEBAR_MIN_COLUMNS) {
-      void $.ui.close({ id: PANE })
-    } else if (!isPaneOpen && wantsSidebar && terminalColumns >= SIDEBAR_MIN_COLUMNS) {
-      void openPane($)
+    // Docked, the terminal is the transcript's column and the dock beside it. Inline (main screen, or
+    // fullscreen below 110 columns) or waiting undrawn, the band spans the terminal.
+    // Placed but not drawn yet, the dock's width is unknown: the pane's drawing redraws this.
+    const terminalColumns = !isPaneShown
+      ? columns
+      : paneSeat === undefined
+        ? undefined
+        : paneSeat.placement === 'dock'
+          ? e.props.bodyColumns + BAND_MARK_COLUMNS + paneSeat.bodyColumns + PANE_FRAME_COLUMNS
+          : columns
+    if (terminalColumns !== undefined) {
+      if (isPaneOpen && !isPinned && terminalColumns < SIDEBAR_MIN_COLUMNS) {
+        void $.ui.close({ id: PANE })
+      } else if (!isPaneOpen && wantsSidebar && terminalColumns >= SIDEBAR_MIN_COLUMNS) {
+        void openPane($)
+      }
     }
 
+    const list = await read($, todo)
     const isNarrow = columns < SIDEBAR_MIN_COLUMNS
 
-    if (isPaneShown || isNarrow || isQuietModel) {
+    if (e.props.hasSurvey || list === null || (await read($, isDismissed)) || isPaneShown || isNarrow || isQuietModel) {
       return next(e)
     }
 
@@ -452,6 +466,12 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
+    // The band decides from the seat: redraw it when the pane moves between dock and inline or is resized.
+    const { placement, bodyColumns } = e.props
+    if (paneSeat?.placement !== placement || paneSeat.bodyColumns !== bodyColumns) {
+      paneSeat = { placement, bodyColumns }
+      $.ui.invalidate('ui.render')
+    }
     const list = await read($, todo)
     const peerList = await read($, peers)
     const steps = await read($, roadmap)
