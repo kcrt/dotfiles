@@ -297,7 +297,7 @@ plugins {
         // progressinfo は表示するもの (転送中の progress と、--title で手動報告された進捗) が
         // あるときだけ出力し、項目ごとに区切りの " | " も自分で前置する。何も無ければ空なので、
         // ここに " | " を書くと空の区切りが残る。
-        format_right  "{command_progressinfo} |{command_batteryinfo} {command_cpuload} {command_serverstatus} {datetime}"
+        format_right  "{command_progressinfo} |{command_batteryinfo} {command_cpuload}{command_icloud} {command_serverstatus} {datetime}"
         format_space  "#[bg=#677589] "
 
         border_enabled  "false"
@@ -349,6 +349,13 @@ plugins {
         command_cpuload_format  "{stdout}{stderr}"
         command_cpuload_interval 15
         command_cpuload_rendermode "dynamic"
+
+        // iCloud Drive のアップロード待ちの件数 (" ☁ ↑12")。0 件なら空で、前の空白もスクリプトが出す。
+        // 件数は急に変わるものではないので間隔は長め。
+        command_icloud_command "bash -c \"$HOME/dotfiles/script/icloud_pending.sh zjstatus\""
+        command_icloud_format  "{stdout}"
+        command_icloud_interval 120
+        command_icloud_rendermode "dynamic"
 
         // 自宅サーバー・公開サイトの状況 (信号機と同じ中継を読む)。
         // 実体は beryllium の signal-tower-relay。宅内なら LAN 直、外からは ssh 越しに取る。
