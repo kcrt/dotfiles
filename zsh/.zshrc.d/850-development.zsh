@@ -14,7 +14,7 @@ if [ -x /opt/homebrew/bin/difft ]; then
 	export GIT_EXTERNAL_DIFF=/opt/homebrew/bin/difft
 fi
 
-# Set JAVA_HOME if zulu-17 is installed
+# Set JAVA_HOME if zulu-21 is installed
 if [ -d /Library/Java/JavaVirtualMachines/zulu-21.jdk/Contents/Home ]; then
 	export JAVA_HOME=/Library/Java/JavaVirtualMachines/zulu-21.jdk/Contents/Home
 fi

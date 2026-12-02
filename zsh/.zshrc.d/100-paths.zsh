@@ -42,6 +42,11 @@ typeset -U path PATH
 [[ -d "/opt/homebrew/opt/libpq/bin" ]] && path=($path "/opt/homebrew/opt/libpq/bin")
 [[ -d "$HOME/Library/TinyTeX/bin/universal-darwin" ]] && path=("$HOME/Library/TinyTeX/bin/universal-darwin" $path)
 
+# swiftly (Swift toolchain manager, brew install swiftly): puts ~/.swiftly/bin (swift の proxy) を先頭に置く。
+# `swiftly init` は .zprofile に `. ~/.swiftly/env.sh` を追記してくるが、それは削除済み。
+# Xcode / xcodebuild / xcrun swift は影響を受けない。既定を Xcode に戻すには `swiftly use xcode`。
+[[ -r "$HOME/.swiftly/env.sh" ]] && source "$HOME/.swiftly/env.sh"
+
 # uutils coreutils (unprefixed names) as a last resort: only fills in commands
 # missing from macOS/Homebrew (timeout, tac, shuf, nproc, ...). Keep it last.
 if [[ "$OSTYPE" = darwin* ]]; then

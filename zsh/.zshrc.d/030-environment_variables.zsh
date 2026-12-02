@@ -11,6 +11,18 @@ export PYTHONSTARTUP=${DOTFILES}/pythonrc.py
 export GOOGLE_APPLICATION_CREDENTIALS="`echo ~/secrets/kcrtjp-google-serviceaccount.json`"
 # rg は既定の設定ファイル位置を持たないので明示的に指す (stow package: ripgrep)
 export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/config"
+# どのマシンのパスワードを聞かれているかを色付きで出す。赤はエラーと紛らわしいのでシアン (%H はホスト名、%u は実行したユーザー)
+# "password for" だけは 1 文字ずつ色を変えてレインボーにする。
+# Terminal.app は 24bit 色のコロン区切りに対応しないので 256 色をセミコロン区切りで使う
+() {
+	local text='password for'
+	local -a colors=(196 208 226 118 46 48 51 39 21 93 129 201)
+	local rainbow='' i
+	for i in {1..$#text}; do
+		rainbow+=$'\e[38;5;'"${colors[(i - 1) % $#colors + 1]}m${text[i]}"
+	done
+	export SUDO_PROMPT=$'\e[1;36m[sudo on %H] '"${rainbow}"$'\e[1;36m %u: \e[0m'
+}
 
 # ----- Claude Code
 # Opus 4.7 より新しいモデルでは、タスクリスト (TaskCreate / TaskUpdate) が既定で外される。
