@@ -190,6 +190,8 @@ brew "docker"
 brew "dos2unix"
 # Terminal document viewer for .docx files
 brew "doxx"
+# Embeddable SQL OLAP Database Management System
+brew "duckdb"
 # Use Realtek DVB-T dongles as a cheap SDR
 brew "librtlsdr"
 # FlightAware ADS-B Ground Station System for SDRs
@@ -440,8 +442,6 @@ brew "net-snmp"
 brew "nethack"
 # Library for color text mode, widget based user interfaces
 brew "newt"
-# HTTP(S) server and reverse proxy, and IMAP/POP3 proxy server
-brew "nginx"
 # Selects the right Node package manager based on lockfiles
 brew "ni"
 # Network Kanji code conversion Filter (NKF)
@@ -462,8 +462,6 @@ brew "opencode"
 brew "vtk"
 # Open source computer vision library
 brew "opencv"
-# Development kit for the Java programming language
-brew "openjdk@17"
 # SSL/TLS VPN implementing OSI layer 2 or 3 secure network extension
 brew "openvpn"
 # Microsoft Windows password cracker using rainbow tables
@@ -677,6 +675,8 @@ cask "azookey"
 cask "azure-cli"
 # Tool to flash OS images to SD cards & USB drives
 cask "balenaetcher"
+# 3D model slicing software for 3D printers, maintained by Bambu Lab
+cask "bambu-studio"
 # 2-channel browser
 cask "bathyscaphe"
 # Utility to create and modify archives
@@ -810,6 +810,8 @@ cask "mullvad-vpn"
 cask "musescore"
 # Open-source software for live streaming and screen recording
 cask "obs"
+# Programmable solid 3D CAD modeller
+cask "openscad@snapshot"
 # Network ping monitoring application
 cask "kcrt/kcrt/ping-monitor"
 # Used to access context-specific actions when text is selected
@@ -853,6 +855,8 @@ cask "steam"
 cask "stratoshark"
 # Application for inspecting installer packages
 cask "suspicious-package"
+# Remote access and connectivity software focused on security
+cask "teamviewer"
 # Menu bar manager
 cask "thaw"
 # Menu bar app to show Time Machine information
@@ -909,8 +913,10 @@ mas "Enchanted", id: 6474268307
 mas "EPUB Reader", id: 1506541486
 mas "Final Cut Pro", id: 424389933
 mas "Front Row", id: 6480318506
+mas "GarageBand", id: 682658836
 mas "Goodnotes", id: 1444383602
 mas "Hex Fiend", id: 1342896380
+mas "iMovie", id: 408981434
 mas "isHUD", id: 484757536
 mas "JoyKeyMapper", id: 1511416593
 mas "Keepa - Price Tracker", id: 1533805339
@@ -923,7 +929,6 @@ mas "LadioCast", id: 411213048
 mas "LINE", id: 539883307
 mas "LINE WORKS", id: 6447544433
 mas "Logic Pro", id: 634148309
-mas "Magnet", id: 441258766
 mas "Microsoft Excel", id: 462058435
 mas "Microsoft PowerPoint", id: 462062816
 mas "Microsoft Word", id: 462054704
