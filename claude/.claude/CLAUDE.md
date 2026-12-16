@@ -52,6 +52,8 @@
 ### File operation
 - Prefer pathlib (Python) or std::fs (Rust) over shell commands
 - Use UTF-8 encoding by default (important for Japanese text)
+- To delete files, use `trash <path>...` (`/usr/bin/trash`, macOS built-in; recoverable, handles name collisions) instead of `rm` / `rm -r`. Don't `mv` files to `~/.Trash` by hand.
+- Leave files in the session scratchpad as they are; it is cleaned up automatically, so don't delete them after a task.
 
 
 ## Data & Privacy
