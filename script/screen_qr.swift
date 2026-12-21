@@ -1,4 +1,4 @@
-#!/usr/bin/env swift
+#!/usr/bin/env -S xcrun swift
 
 // Screen QR Code Reader
 // Captures the screen using ScreenCaptureKit and decodes any QR codes found.

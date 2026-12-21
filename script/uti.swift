@@ -1,4 +1,4 @@
-#!/usr/bin/env swift
+#!/usr/bin/env -S xcrun swift
 
 import AppKit
 import Foundation

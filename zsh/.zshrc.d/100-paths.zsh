@@ -45,6 +45,8 @@ typeset -U path PATH
 # swiftly (Swift toolchain manager, brew install swiftly): puts ~/.swiftly/bin (swift の proxy) を先頭に置く。
 # `swiftly init` は .zprofile に `. ~/.swiftly/env.sh` を追記してくるが、それは削除済み。
 # Xcode / xcodebuild / xcrun swift は影響を受けない。既定を Xcode に戻すには `swiftly use xcode`。
+# swiftly の swift はスクリプト実行時に Apple のフレームワーク (EventKit など) をリンクしないので、
+# Apple のフレームワークを使う Swift スクリプトの shebang は `#!/usr/bin/env -S xcrun swift` にする。
 [[ -r "$HOME/.swiftly/env.sh" ]] && source "$HOME/.swiftly/env.sh"
 
 # uutils coreutils (unprefixed names) as a last resort: only fills in commands
