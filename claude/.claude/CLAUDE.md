@@ -73,7 +73,10 @@
 
 ## Working with the user
 - Before installing software (`brew install`, etc.), show what will be installed and why, and ask for confirmation. Also mention it briefly before using temporary uv dependencies (cache only).
+- When opening audio or video for the user to play, use IINA (`open -a IINA <file>`), not QuickTime Player.
 - When showing the user a file to open (video, PDF, image, deliverable), write its absolute path (`/Users/...`) alone on its own line. Do not attach punctuation or parentheses, embed it mid-sentence, or use relative / `~` paths — terminal click-to-open fails on those. Put any label on the previous line.
+- Before operating the GUI (clicks, key input, opening/closing app windows, e.g. `~/dotfiles/script/gui.py`, Computer Use), ask for explicit permission with AskUserQuestion every time, even if GUI work was approved earlier in the session: the user may be using the Mac. When the GUI work is finished (or stopped by a problem), send a Pushover notification (`~/dotfiles/script/notify-push.sh`) saying so, because the user cannot tell from the screen whether Claude is still working.
+- Do not create files or folders at prominent top-level places the user browses every day (the top of iCloud Drive, Desktop, home folder) just to hand something over, e.g. to open on iPad. Ask where to put it first.
 
 
 ## Other information

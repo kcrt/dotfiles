@@ -148,7 +148,6 @@
     ],
     "defaultMode": "auto"
   },
-  "model": "opus",
   "hooks": {
     "ConfigChange": [
       {
@@ -439,7 +438,10 @@
     "claude-security@claude-plugins-official": true,
     "todo-band@kcrt-mods": true,
     "bash-guards@kcrt-mods": true,
-    "ask-notify@kcrt-mods": true
+    "ask-notify@kcrt-mods": true,
+    "kicad-happy@kicad-happy": true,
+    "frontend-design@anthropic-plugin-directory": true,
+    "emil@emilkowalski": true
   },
   "extraKnownMarketplaces": {
     "claude-community": {
@@ -459,8 +461,21 @@
         "source": "directory",
         "path": "/Users/kcrt/dotfiles/claude-mods"
       }
+    },
+    "kicad-happy": {
+      "source": {
+        "source": "github",
+        "repo": "aklofas/kicad-happy"
+      }
+    },
+    "emilkowalski": {
+      "source": {
+        "source": "github",
+        "repo": "emilkowalski/skills"
+      }
     }
   },
+  "language": "Japanese",
   "sandbox": {
     "filesystem": {
       "allowWrite": [
