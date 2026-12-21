@@ -25,17 +25,18 @@ RECORDER_DIR="$RECORDING_DIR/Recorder"
 INBOX_DIR=/nosync/RecordingToSend
 # One recorder MP3 is hours long, so transcribing the whole backlog would keep
 # maintain.sh busy all night. Take the oldest few and leave the rest for the
-# next run. Five keeps a run to about half an hour (parakeet does ~48x realtime)
-# while the 657 recordings whose transcripts were redone in 2026-11 catch up.
-RECORDER_TRANSCRIPTS_PER_RUN=5
+# next run. Three keeps a run within reason (parakeet does ~48x realtime, and
+# normalization adds little since 2026-12) while the 657 recordings whose
+# transcripts were redone in 2026-11 catch up.
+RECORDER_TRANSCRIPTS_PER_RUN=3
 
 if [[ "$1" == "--help" || "$1" == "-h" ]]; then
     echo "Usage: ${0:t} [--help]"
     echo "File the recordings waiting in \$INBOX_DIR and transcribe them:"
     echo "  <name>_<date>_<time>A0.MP3            -> \$RECORDER_DIR"
     echo "  *.m4a, prefixed with their own date   -> \$VOICEMEMO_DIR"
-    echo "Everything that has no .txt beside it yet is loudness-normalized (two-pass"
-    echo "loudnorm, script/loudnorm_wav.sh) and transcribed with parakeet-mlx (script/parakeet_srt.sh),"
+    echo "Everything that has no .txt beside it yet is loudness-normalized"
+    echo "(script/loudnorm_wav.sh) and transcribed with parakeet-mlx (script/parakeet_srt.sh),"
     echo "at most \$RECORDER_TRANSCRIPTS_PER_RUN recorder file(s) per run - one of them"
     echo "is a whole morning of audio, so the rest waits for the next run."
     echo ""
