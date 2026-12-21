@@ -1,5 +1,6 @@
 tap "apple/apple", "http://github.com/apple/homebrew-apple", trusted: true
 tap "darrylmorley/whatcable"
+tap "dr-kbadawi/ttntfs", trusted: true
 tap "filosottile/musl-cross", trusted: true
 tap "fredowski/pspp", trusted: true
 tap "gcenx/wine", trusted: true
@@ -9,6 +10,7 @@ tap "homebrew/core"
 tap "homebrew/services"
 tap "itchyny/tap", trusted: true
 tap "kcrt/kcrt", trusted: true
+tap "libkrun/krun", "https://github.com/libkrun/homebrew-krun.git"
 tap "libsql/sqld", trusted: true
 tap "mackerelio/mackerel-agent", trusted: true
 tap "microsoft/foundrylocal", trusted: true
@@ -17,7 +19,6 @@ tap "oven-sh/bun", trusted: true
 tap "productdevbook/tap", trusted: true
 tap "ramborogers/netventory", trusted: true
 tap "ruffle-rs/ruffle", trusted: true
-tap "slp/krun", trusted: true
 tap "steipete/tap", trusted: true
 tap "theseal/ssh-askpass", trusted: true
 tap "tursodatabase/tap", trusted: true
@@ -62,8 +63,6 @@ brew "arping"
 brew "boost"
 # Standard XML representation system for technical documents
 brew "docbook"
-# C/C++ and Java libraries for Unicode and globalization
-brew "icu4c@76"
 # Formatter/translator for text files to numerous formats
 brew "asciidoc"
 # Extendable version manager with support for Ruby, Node.js, Erlang & more
@@ -84,8 +83,6 @@ brew "lame"
 brew "openblas"
 # Package for scientific computing with Python
 brew "numpy", link: false
-# Interpreted, interactive, object-oriented programming language
-brew "python@3.13"
 # Extract annotations from audio signals
 brew "aubio"
 # Automatic configure script builder
@@ -94,8 +91,6 @@ brew "autoconf"
 brew "automake"
 # Terminal bandwidth utilization tool
 brew "bandwhich"
-# C library of Git core methods that is re-entrant and linkable
-brew "libgit2"
 # Clone of cat(1) with syntax highlighting and Git integration
 brew "bat"
 # Color management engine supporting ICC profiles
@@ -106,8 +101,6 @@ brew "bazel"
 brew "bchunk"
 # Compiler infrastructure and toolchain library for WebAssembly
 brew "binaryen"
-# 7-Zip (high compression file archiver) implementation
-brew "p7zip"
 # Searches a binary image for embedded files and executable code
 brew "binwalk"
 # Get/set bluetooth power and discoverable state
@@ -124,6 +117,8 @@ brew "openjdk"
 brew "bundletool"
 # Extract files from Microsoft cabinet files
 brew "cabextract"
+# Headless CADCraft CLI and MCP server to inspect, convert and script drawings
+brew "cadcraft-cli"
 # Convert CloneCD images to ISO images
 brew "ccd2iso"
 # Record CDs in Disk-At-Once mode
@@ -164,6 +159,8 @@ brew "ctags"
 brew "ddcctl"
 # GNU data recovery tool
 brew "ddrescue"
+# Headless DeckCraft CLI and MCP server to convert and script presentations
+brew "deckcraft-cli"
 # Secure runtime for JavaScript and TypeScript
 brew "deno"
 # Library to load and enumerate PKCS#11 modules
@@ -212,6 +209,8 @@ brew "fbthrift"
 brew "fb303"
 # Shared library for Watchman and Eden projects
 brew "edencommon"
+# Headless EffectCraft motion graphics renderer and scripting tool, with MCP
+brew "effectcraft-cli"
 # Emoji on the command-line :scream:
 brew "emojify"
 # Convert text to Postscript, HTML, or RTF, with syntax highlighting
@@ -236,6 +235,8 @@ brew "x265"
 brew "ffmpeg"
 # Banner-like program prints strings as ASCII art
 brew "figlet"
+# Headless FilmCraft CLI and MCP server to edit, render and export video projects
+brew "filmcraft-cli"
 # Open-source, cross-platform JavaScript runtime environment
 brew "node"
 # Firebase command-line tools
@@ -284,6 +285,8 @@ brew "tesseract"
 brew "ghostscript"
 # Distributed revision control system
 brew "git"
+# C library of Git core methods that is re-entrant and linkable
+brew "libgit2"
 # Syntax-highlighting pager for git and diff output
 brew "git-delta"
 # Git extension for versioning large files
@@ -314,6 +317,8 @@ brew "grafana-alloy", restart_service: :changed
 brew "netpbm"
 # Graph visualization software from AT&T and Bell Labs
 brew "graphviz"
+# Headless GridCraft CLI and MCP server to inspect, convert and script workbooks
+brew "gridcraft-cli"
 # Numerical library for C and C++
 brew "gsl"
 # Graphical user interface for smartctl
@@ -334,6 +339,8 @@ brew "htop"
 brew "httpie"
 # Create and extract MS Windows icons and cursors
 brew "icoutils"
+# C/C++ and Java libraries for Unicode and globalization
+brew "icu4c@76"
 # Command-line editor
 brew "id3v2"
 # Dex to Java decompiler
@@ -344,6 +351,8 @@ brew "jnethack"
 brew "john-jumbo"
 # Lightweight and flexible command-line JSON processor
 brew "jq"
+# 7-Zip is a file archiver with a high compression ratio
+brew "sevenzip"
 # Fast, Dynamic Programming Language
 brew "julia"
 # Swiss-army knife of markup format conversion
@@ -466,12 +475,16 @@ brew "opencv"
 brew "openvpn"
 # Microsoft Windows password cracker using rainbow tables
 brew "ophcrack"
+# 7-Zip (high compression file archiver) implementation
+brew "p7zip"
 # Parchive: Parity Archive Volume Set for data recovery
 brew "par2"
 # Shell command parallelization utility
 brew "parallel"
 # PDF files password cracker
 brew "pdfcrack"
+# Headless PdfCraft CLI and MCP server to create, edit, inspect and fill PDFs
+brew "pdfcraft-cli"
 # Port of pdftk in java
 brew "pdftk-java"
 # Simplistic interactive filtering tool
@@ -504,6 +517,8 @@ brew "pwgen"
 brew "qt@5"
 # Python bindings for v5 of Qt
 brew "pyqt@5"
+# Interpreted, interactive, object-oriented programming language
+brew "python@3.13"
 # Tools for and transforming and inspecting PDF files
 brew "qpdf"
 # QR Code generation
@@ -536,8 +551,6 @@ brew "sdl2_image"
 brew "sdl2_mixer"
 # Library for using TrueType fonts in SDL applications
 brew "sdl2_ttf"
-# 7-Zip is a file archiver with a high compression ratio
-brew "sevenzip"
 # Fast, configurable, shell plugin manager
 brew "sheldon"
 # Static analysis and lint tool, for (ba)sh scripts
@@ -546,6 +559,8 @@ brew "shellcheck"
 brew "sl"
 # SDL MPEG Player Library
 brew "smpeg"
+# Headless SoundCraft CLI and MCP server to edit, convert and bounce audio
+brew "soundcraft-cli"
 # SOund eXchange: universal sound sample translator
 brew "sox"
 # Compressed read-only file system for Linux
@@ -560,6 +575,8 @@ brew "streamlink"
 brew "supabase"
 # Tool to enforce Swift style and conventions
 brew "swiftlint"
+# Swift toolchain installer and manager
+brew "swiftly"
 # Display images in a terminal using block graphic characters
 brew "terminalimageviewer"
 # Powerful free data recovery utility
@@ -673,8 +690,6 @@ cask "audacity"
 cask "azookey"
 # Microsoft Azure CLI 2.0
 cask "azure-cli"
-# Tool to flash OS images to SD cards & USB drives
-cask "balenaetcher"
 # 3D model slicing software for 3D printers, maintained by Bambu Lab
 cask "bambu-studio"
 # 2-channel browser
@@ -697,7 +712,7 @@ cask "clipy"
 # OpenAI's coding agent that runs in your terminal
 cask "codex"
 # Menu bar usage monitor for Codex and Claude
-cask "steipete/tap/codexbar"
+cask "steipete/tap/codexbar", trusted: true
 # Color blindness simulator
 cask "color-oracle"
 cask "cscreen"
@@ -711,15 +726,25 @@ cask "deepl"
 cask "deepseek-harness"
 # Emulator to play GameCube and Wii games
 cask "dolphin"
+# Tool to flash OS images to SD cards & USB drives
+cask "etcher"
 # Web browser
 cask "firefox"
+# Sans serif typeface for Japanese and Latin
 cask "font-biz-udgothic"
+# Sans serif typeface for Japanese and Latin
 cask "font-biz-udpgothic"
+# Monospaced coding typeface with ligatures for programming operators
 cask "font-fira-code"
+# Fira Code patched with Nerd Fonts developer icons
 cask "font-fira-code-nerd-font"
+# Icon font for interface symbols and brand logos
 cask "font-fontawesome"
+# Japanese Gothic and Mincho fonts with proportional Latin characters
 cask "font-ipaexfont"
+# Grotesque sans serif typeface
 cask "font-mona-sans"
+# Five monospaced coding families with matching character widths
 cask "font-monaspace"
 # Set of tools to manage resources and applications hosted on Google Cloud
 cask "gcloud-cli"
@@ -855,6 +880,8 @@ cask "steam"
 cask "stratoshark"
 # Application for inspecting installer packages
 cask "suspicious-package"
+# Native GUI tool for relational databases
+cask "tableplus"
 # Remote access and connectivity software focused on security
 cask "teamviewer"
 # Menu bar manager
@@ -871,6 +898,8 @@ cask "transmission"
 cask "kcrt/kcrt/transsquared"
 # Control your data usage on slow or expensive networks
 cask "tripmode"
+# NTFS read/write driver with no kernel extension, built on FSKit
+cask "dr-kbadawi/ttntfs/ttntfs"
 # 3D printer and slicing GUI
 cask "ultimaker-cura"
 # Explore and convert Unicode
@@ -1063,6 +1092,7 @@ cargo "mdbook"
 cargo "minidump-stackwalk"
 cargo "tauri-cli"
 cargo "wasm-pack"
+cargo "wchisp"
 uv "frida-tools"
 uv "it2"
 uv "ruff"
