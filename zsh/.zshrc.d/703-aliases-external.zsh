@@ -7,9 +7,14 @@
 # thefuck
 # ============================================================================
 
+# Python を brew で上げると venv の interpreter が消えて壊れることがあるので、
+# 失敗したら黙って読み飛ばす (直し方: brew reinstall thefuck)
 if [[ -x "$(command -v thefuck)" && -z "$THEFUCK_LOADED" ]]; then
-	export THEFUCK_LOADED=1
-	eval "$(thefuck --alias)"
+	if thefuck_alias="$(thefuck --alias 2>/dev/null)"; then
+		export THEFUCK_LOADED=1
+		eval "$thefuck_alias"
+	fi
+	unset thefuck_alias
 fi
 
 # ============================================================================
